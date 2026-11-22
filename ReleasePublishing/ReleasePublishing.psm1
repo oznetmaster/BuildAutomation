@@ -117,11 +117,18 @@ function Test-ReleaseRepositoryPolicy {
 }
 
 function Get-ReleaseRecord {
-    param([string]$Version)
-    $items = @(Get-ReleaseGitHubJson "repos/$env:GITHUB_REPOSITORY/releases?per_page=100")
-    $matches = @($items | Where-Object { $_.tag_name -ceq "v$Version" })
-    if ($matches.Count -ne 1) { throw 'Cannot uniquely identify the GitHub release or draft.' }
-    return (Get-ReleaseGitHubJson "repos/$env:GITHUB_REPOSITORY/releases/$($matches[0].id)")
+    param([string]$Version, [switch]$WaitForAppearance)
+    $delays = if ($WaitForAppearance) { 0, 1, 2, 4, 8 } else { 0 }
+    foreach ($delay in $delays) {
+        if ($delay -gt 0) { Start-Sleep -Seconds $delay }
+        $items = @(Get-ReleaseGitHubJson "repos/$env:GITHUB_REPOSITORY/releases?per_page=100")
+        $matches = @($items | Where-Object { $_.tag_name -ceq "v$Version" })
+        if ($matches.Count -gt 1) { throw 'Cannot uniquely identify the GitHub release or draft.' }
+        if ($matches.Count -eq 1) {
+            return (Get-ReleaseGitHubJson "repos/$env:GITHUB_REPOSITORY/releases/$($matches[0].id)")
+        }
+    }
+    throw 'Cannot find the GitHub release or draft.'
 }
 
 function Assert-ReleaseRemoteTag {

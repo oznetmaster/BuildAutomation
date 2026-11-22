@@ -80,6 +80,7 @@ try {
     function global:Invoke-RestMethod { param([string]$Uri); if ($Uri -notmatch '^https://api.nuget.org/v3-flatcontainer/example/index.json$') { throw 'Unexpected HTTP request.' }; return @{ versions = $(if ($global:ReleaseFixture.Existing) { @('1.0.1') } else { @() }) } }
     function global:Invoke-WebRequest { param([string]$Uri,[string]$OutFile); if ($Uri -notmatch '^https://api.nuget.org/v3-flatcontainer/example/1.0.1/example.1.0.1.nupkg$') { throw 'Unexpected package download.' }; Copy-Item -LiteralPath $(if ($global:ReleaseFixture.Mismatch) { Join-Path $global:ReleaseFixture.Root 'different.nupkg' } else { $global:ReleaseFixture.Signed }) -Destination $OutFile }
     function global:dotnet { param([Parameter(ValueFromRemainingArguments)][string[]]$Arguments); if ($Arguments[0] -cne 'nuget' -or $Arguments[1] -cne 'push') { throw 'Unexpected native dotnet operation.' }; $global:ReleaseFixture.Pushes++; $global:ReleaseFixture.Existing = $true; $global:LASTEXITCODE = 0 }
+    function global:Start-Sleep { param([int]$Seconds); $global:ReleaseFixture.DraftLookupDelays += $Seconds }
     function global:gh {
         param([Parameter(ValueFromRemainingArguments)][string[]]$Arguments)
         $state = $global:ReleaseFixture; $global:LASTEXITCODE = 0
@@ -88,7 +89,15 @@ try {
             if ($route -ceq 'repos/example/library') { return '{"default_branch":"main"}' }
             if ($route -ceq 'repos/example/library/environments/release') { return (@{deployment_branch_policy=$state.EnvironmentPolicy}|ConvertTo-Json -Depth 5 -Compress) }
             if ($route -ceq 'repos/example/library/environments/release/deployment-branch-policies') { return (@{branch_policies=$state.EnvironmentRules}|ConvertTo-Json -Depth 5 -Compress) }
-            if ($route -ceq 'repos/example/library/releases?per_page=100') { if ($state.Release) { return (ConvertTo-Json -InputObject @($state.Release) -Depth 8 -Compress) }; return '[]' }
+            if ($route -ceq 'repos/example/library/releases?per_page=100') {
+                if ($state.HiddenDraftReads -gt 0) {
+                    if ($state.Pushes -ne 0) { throw 'NuGet push began before draft visibility was confirmed.' }
+                    $state.HiddenDraftReads--
+                    return '[]'
+                }
+                if ($state.Release) { return (ConvertTo-Json -InputObject @($state.Release) -Depth 8 -Compress) }
+                return '[]'
+            }
             if ($route -ceq 'repos/example/library/releases/50') { return ($state.Release | ConvertTo-Json -Depth 8 -Compress) }
             if ($route -ceq 'repos/example/library/releases/tags/v1.0.1') { throw 'Draft releases must be resolved by ID, never by an uncreated tag.' }
             if ($route -ceq 'repos/example/library/git/ref/tags/v1.0.1') {
@@ -101,7 +110,12 @@ try {
         }
         if ($Arguments[0] -cne 'release') { throw 'Unexpected GitHub command.' }
         switch ($Arguments[1]) {
-            'create' { if ($state.ContainsKey('FailCreate') -and $state.FailCreate) { $state.FailCreate=$false; $global:LASTEXITCODE=1; return }; $state.Release = @{ id=50;target_commitish=$state.Commit;name = 'Example 1.0.1'; tag_name = 'v1.0.1'; body = Get-Content -LiteralPath (Join-Path $state.Root 'artifacts/release/RELEASE-NOTES.md') -Raw; draft = $true; prerelease = $false; html_url = 'https://github.com/example/library/releases/tag/v1.0.1'; assets = @() } }
+            'create' {
+                if ($state.FailCreate) { $state.FailCreate=$false; $global:LASTEXITCODE=1; return }
+                if ($state.Release) { throw 'Existing draft would be duplicated.' }
+                $state.Release = @{ id=50;target_commitish=$state.Commit;name = 'Example 1.0.1'; tag_name = 'v1.0.1'; body = Get-Content -LiteralPath (Join-Path $state.Root 'artifacts/release/RELEASE-NOTES.md') -Raw; draft = $true; prerelease = $false; html_url = 'https://github.com/example/library/releases/tag/v1.0.1'; assets = @() }
+                $state.HiddenDraftReads = $state.InitialDraftVisibilityLag
+            }
             'upload' {
                 if ($state.FailUpload) { $state.FailUpload = $false; $global:LASTEXITCODE = 1; return }
                 $file = Get-Item -LiteralPath $Arguments[3]
@@ -146,7 +160,13 @@ try {
     $global:ReleaseFixture.FailCreate=$true
     Reject { & "$PSScriptRoot/Publish-Release.ps1" -Root $fixture -Version '1.0.1' }
     Check ($global:ReleaseFixture.Pushes -eq 0 -and !$global:ReleaseFixture.Release) 'GitHub draft access failure occurred after an irreversible NuGet push.'
+    $global:ReleaseFixture.DraftLookupDelays = @()
+    Reject { Get-ReleaseRecord '1.0.1' -WaitForAppearance }
+    Check (($global:ReleaseFixture.DraftLookupDelays -join ',') -ceq '1,2,4,8') 'A missing draft must stop after a bounded wait.'
+    $global:ReleaseFixture.DraftLookupDelays = @()
+    $global:ReleaseFixture.InitialDraftVisibilityLag = 2
     Reject { & "$PSScriptRoot/Publish-Release.ps1" -Root $fixture -Version '1.0.1' }
+    Check (($global:ReleaseFixture.DraftLookupDelays -join ',') -ceq '1,2') 'A newly created draft must be located with bounded retries.'
     Check ($global:ReleaseFixture.Pushes -eq 1 -and $global:ReleaseFixture.Release.draft) 'Publication interruption did not retain the frozen draft.'
     & "$PSScriptRoot/Publish-Release.ps1" -Root $fixture -Version '1.0.1'; $checks++
     Check ($global:ReleaseFixture.Pushes -eq 1) 'Recovery repeated an already verified NuGet push.'
@@ -161,7 +181,7 @@ try {
     Check (!(Get-Content -LiteralPath (Join-Path $fixture 'artifacts/publication/publication-receipt.json') -Raw).Contains('fake-short-lived-key')) 'Publishing credential appeared in the receipt.'
     Write-Output "Passed $checks shared release checks; synthetic packages, fake credentials and no network publication."
 } finally {
-    foreach ($name in 'git','gh','dotnet','Invoke-RestMethod','Invoke-WebRequest') { Remove-Item -LiteralPath "Function:$name" -ErrorAction SilentlyContinue }
+    foreach ($name in 'git','gh','dotnet','Invoke-RestMethod','Invoke-WebRequest','Start-Sleep') { Remove-Item -LiteralPath "Function:$name" -ErrorAction SilentlyContinue }
     Remove-Variable ReleaseFixture -Scope Global -ErrorAction SilentlyContinue
     foreach ($variable in $variables) { [Environment]::SetEnvironmentVariable($variable, $saved[$variable]) }
     $resolved = [IO.Path]::GetFullPath($fixture)

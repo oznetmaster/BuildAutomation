@@ -29,7 +29,8 @@ if (!$matches.Count) {
     # an older workflow revision may require an operator-created matching draft.
     Invoke-ReleaseNative gh @('release','create',$tag,'--repo',$env:GITHUB_REPOSITORY,'--target',$commit,'--draft','--title',$title,'--notes-file',(Join-Path $directory 'RELEASE-NOTES.md'))
 }
-$release = Get-ReleaseRecord $Version
+# GitHub can acknowledge draft creation before the draft appears in the list API.
+$release = Get-ReleaseRecord $Version -WaitForAppearance:(!$matches.Count)
 if ($release.name -cne $title -or $release.body.TrimEnd() -cne $notes.TrimEnd()) { throw 'Existing GitHub release metadata differs; it will not be edited.' }
 if ($release.draft -and $release.target_commitish -cne $commit) { throw 'Draft release targets different source.' }
 Assert-ReleaseRemoteTag $Version $commit -AllowMissing:$release.draft
