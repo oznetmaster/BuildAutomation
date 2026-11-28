@@ -62,5 +62,8 @@ Workflows that create the standard NuGet wrapper can call the pinned
 uses the caller's existing package ID, version, manifest name and notes, and
 verifies the embedded driver package against the chosen input bytes. It returns
 `nupkg_path` for the caller's existing documentation, freeze and publication
-steps. A caller with its own wrapper contract and checks can use the report
-action independently.
+steps. Set `include-payload-sha256: 'true'` (or
+`DRIVER_INCLUDE_PAYLOAD_SHA256=true` when invoking Cake directly) to record the
+lowercase SHA-256 of the embedded `.pkg` in `payloadSha256`. The packer verifies
+the archived value against the input bytes. The field is optional and omitted
+by default.

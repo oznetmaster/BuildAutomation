@@ -11,6 +11,7 @@ param(
     [string]$Category = $env:DRIVER_CATEGORY,
     [string]$ReleaseNotes = $env:DRIVER_NOTES,
     [string]$ManifestName = $env:DRIVER_MANIFEST_NAME,
+    [switch]$IncludePayloadSha256 = ($env:DRIVER_INCLUDE_PAYLOAD_SHA256 -eq 'true'),
     [string]$OutputDirectory = (Join-Path $env:RUNNER_TEMP 'nuget-package')
 )
 
@@ -28,7 +29,7 @@ $manifest = Join-Path ([IO.Path]::GetDirectoryName($output)) $ManifestName
 $expected = Join-Path $output "$PackageId.$Version.nupkg"
 if (Test-Path -LiteralPath $expected) { throw "NuGet staging already contains $expected." }
 
-@{
+$manifestContent = @{
     standardVersion = '1.0'
     packageType = 'CrestronHomeDriver'
     driverPlatform = 'Crestron Home'
@@ -40,7 +41,10 @@ if (Test-Path -LiteralPath $expected) { throw "NuGet staging already contains $e
     displayName = $DisplayName
     vendor = $Vendor
     driverCategory = $Category
-} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $manifest -Encoding utf8NoBOM
+}
+$expectedHash = (Get-FileHash -LiteralPath $driver.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($IncludePayloadSha256) { $manifestContent.payloadSha256 = $expectedHash }
+$manifestContent | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $manifest -Encoding utf8NoBOM
 
 $packArguments = @('pack', $projectFile.FullName, '-c', 'Release', '--no-build', '--output', $output,
     "-p:PackageVersion=$Version", "-p:PackageDriverPkgPath=$($driver.FullName)", "-p:PackageDriverManifestPath=$manifest")
@@ -62,10 +66,17 @@ try {
     $stream = $payloads[0].Open()
     try { $payloadHash = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
     finally { $stream.Dispose() }
-    if ($payloadHash -ne (Get-FileHash -LiteralPath $driver.FullName -Algorithm SHA256).Hash) {
+    if ($payloadHash -ne $expectedHash) {
         throw "NuGet wrapper payload differs from $($driver.Name)."
     }
-    if (!$archive.GetEntry($ManifestName)) { throw "Missing $ManifestName in $expected." }
+    $manifestEntry = $archive.GetEntry($ManifestName)
+    if (!$manifestEntry) { throw "Missing $ManifestName in $expected." }
+    if ($IncludePayloadSha256) {
+        $reader = [IO.StreamReader]::new($manifestEntry.Open())
+        try { $archivedManifest = $reader.ReadToEnd() | ConvertFrom-Json }
+        finally { $reader.Dispose() }
+        if ($archivedManifest.payloadSha256 -cne $expectedHash) { throw "Incorrect payloadSha256 in $ManifestName." }
+    }
 }
 finally { $archive.Dispose() }
 

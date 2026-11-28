@@ -28,6 +28,9 @@ inputs:
   manifest-name:
     description: Existing NuGet wrapper manifest filename
     default: crestron-driver-package.json
+  include-payload-sha256:
+    description: Record the SHA-256 of the embedded driver package in the wrapper manifest
+    default: 'false'
 outputs:
   nupkg_path:
     description: Absolute path to the verified NuGet package
@@ -49,6 +52,7 @@ runs:
         DRIVER_CATEGORY: ${{ inputs.category }}
         DRIVER_NOTES: ${{ inputs.release-notes }}
         DRIVER_MANIFEST_NAME: ${{ inputs.manifest-name }}
+        DRIVER_INCLUDE_PAYLOAD_SHA256: ${{ inputs.include-payload-sha256 }}
       run: |
         $component = (Resolve-Path -LiteralPath "$env:GITHUB_ACTION_PATH/../../..").Path
         & "$component/Invoke-Build.ps1" -Root $component -Recipe DriverPackaging/release.recipe.json -Task pack-driver-nuget

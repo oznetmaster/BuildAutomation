@@ -34,12 +34,12 @@ try {
     & dotnet restore $project
     if ($LASTEXITCODE -ne 0) { throw 'Fixture restore failed.' }
     $output = Join-Path $folder 'nuget-package'
-    $version = '1.2.3-beta.1'
     $fixtureEnvironment = @{
         DRIVER_REPOSITORY = $folder
         DRIVER_PROJECT = $project
         DRIVER_PACKAGE = $package
-        DRIVER_VERSION = $version
+        DRIVER_VERSION = $null
+        DRIVER_INCLUDE_PAYLOAD_SHA256 = $null
         DRIVER_NUGET_ID = 'Fixture.Driver'
         DRIVER_DISPLAY_NAME = 'Fixture driver'
         DRIVER_VENDOR = 'Fixture'
@@ -56,10 +56,32 @@ try {
             [Environment]::SetEnvironmentVariable($entry.Key, $entry.Value)
         }
         $component = Split-Path -Parent $PSScriptRoot
-        & "$component/Invoke-Build.ps1" -Root $component -Recipe DriverPackaging/release.recipe.json -Task pack-driver-nuget
-        $expected = Join-Path $output "Fixture.Driver.$version.nupkg"
-        if ((Get-Content -LiteralPath $env:GITHUB_OUTPUT -Raw).Trim() -cne "nupkg_path=$expected") {
-            throw 'NuGet wrapper output did not identify the verified artifact.'
+        foreach ($version in '1.2.3-beta.1', '1.2.3') {
+            $withDigest = $version -eq '1.2.3'
+            $env:DRIVER_VERSION = $version
+            $env:DRIVER_INCLUDE_PAYLOAD_SHA256 = if ($withDigest) { 'true' }
+            & "$component/Invoke-Build.ps1" -Root $component -Recipe DriverPackaging/release.recipe.json -Task pack-driver-nuget
+            $expected = Join-Path $output "Fixture.Driver.$version.nupkg"
+            if ((Get-Content -LiteralPath $env:GITHUB_OUTPUT -Tail 1) -cne "nupkg_path=$expected") {
+                throw 'NuGet wrapper output did not identify the verified artifact.'
+            }
+            $archive = [IO.Compression.ZipFile]::OpenRead($expected)
+            try {
+                $reader = [IO.StreamReader]::new($archive.GetEntry('crestron-driver-extension-package.json').Open())
+                try { $manifest = $reader.ReadToEnd() | ConvertFrom-Json -AsHashtable }
+                finally { $reader.Dispose() }
+                if ($manifest.packageId -cne 'Fixture.Driver' -or $manifest.packageVersion -cne $version -or
+                    $manifest.payloadFile -cne 'Fixture.pkg' -or $manifest.containsManagedDllPayload -ne $false) {
+                    throw 'Unexpected driver wrapper manifest.'
+                }
+                if ($withDigest) {
+                    $hash = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant()
+                    if ($manifest.payloadSha256 -cne $hash) { throw 'Missing or incorrect opt-in digest.' }
+                } elseif ($manifest.Contains('payloadSha256')) {
+                    throw 'The default wrapper should omit the payload digest field.'
+                }
+            }
+            finally { $archive.Dispose() }
         }
     }
     finally {
@@ -67,17 +89,6 @@ try {
             [Environment]::SetEnvironmentVariable($entry.Key, $entry.Value)
         }
     }
-    $archive = [IO.Compression.ZipFile]::OpenRead($expected)
-    try {
-        $reader = [IO.StreamReader]::new($archive.GetEntry('crestron-driver-extension-package.json').Open())
-        try { $manifest = $reader.ReadToEnd() | ConvertFrom-Json }
-        finally { $reader.Dispose() }
-        if ($manifest.packageId -cne 'Fixture.Driver' -or $manifest.packageVersion -cne $version -or
-            $manifest.payloadFile -cne 'Fixture.pkg' -or $manifest.containsManagedDllPayload -ne $false) {
-            throw 'Unexpected driver wrapper manifest.'
-        }
-    }
-    finally { $archive.Dispose() }
     Write-Output 'Verified advisory-report fallback and the shared NuGet wrapper.'
 }
 finally {
