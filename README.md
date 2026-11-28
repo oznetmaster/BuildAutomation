@@ -87,6 +87,8 @@ The post-release dispatcher accepts a JSON list of workflow filenames, resolves 
 
 [DriverVersioning](DriverVersioning/README.md) owns the common manifest bump, release-version resolution, package-version assertion and regression suite. Consumers keep thin local entry points and immutable copied-source provenance, including RainPoint. The extracted directory retains its original licence terms.
 
+[Extension UI reporting](DriverPackaging/README.md#extension-ui-reporting) checks packaged extension layouts against a pinned Crestron schema and reports binding and resource findings without making them a release gate.
+
 [PublicDriverPackaging](PublicDriverPackaging/README.md) defines the shared driver release guard and regression suite. Public `.pkg`, NuGet and documentation archives exclude Crestron submission PDFs; submission preparation adds the help only to a separate frozen submission copy. The scripts are distributed to driver repositories with pinned provenance so ordinary clones can run the checks locally.
 
 ## Public library releases

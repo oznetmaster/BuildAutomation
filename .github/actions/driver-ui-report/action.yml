@@ -1,0 +1,34 @@
+name: Report extension UI packaging
+description: Inspect a built driver package through Cake and retain advisory findings.
+inputs:
+  package:
+    description: Absolute or repository-relative path to the final extension driver package
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Run the shared Cake reporting task
+      shell: pwsh
+      env:
+        DRIVER_REPOSITORY: ${{ github.workspace }}
+        DRIVER_PACKAGE: ${{ inputs.package }}
+        DRIVER_UI_REPORT: ${{ runner.temp }}/extension-ui-report.json
+      run: |
+        $component = (Resolve-Path -LiteralPath "$env:GITHUB_ACTION_PATH/../../..").Path
+        # Write an explicit fallback even when the Cake host cannot start.
+        @{ mode = 'report-only'; status = 'unavailable'; package = $env:DRIVER_PACKAGE; reason = 'The Cake reporting task did not complete.' } |
+          ConvertTo-Json | Set-Content -LiteralPath $env:DRIVER_UI_REPORT -Encoding utf8NoBOM
+        try {
+          & "$component/Invoke-Build.ps1" -Root $component -Recipe DriverPackaging/release.recipe.json -Task report-extension-ui
+          if ($LASTEXITCODE -ne 0) { throw "Cake reporting task exited with code $LASTEXITCODE." }
+        } catch {
+          Write-Warning ('Extension UI reporting task did not complete. ' + $_.Exception.GetBaseException().Message)
+          exit 0
+        }
+    - name: Retain the extension UI report
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: extension-ui-report
+        path: ${{ runner.temp }}/extension-ui-report.json
+        if-no-files-found: warn

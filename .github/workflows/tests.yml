@@ -23,6 +23,12 @@ jobs:
       - name: Test public driver packaging policy
         shell: pwsh
         run: ./PublicDriverPackaging/Test-PublicDriverArtifacts.ps1
+      - name: Test extension UI package reporting
+        shell: pwsh
+        run: ./DriverPackaging/Test-ExtensionUiReport.ps1
+      - name: Test driver release packaging tasks
+        shell: pwsh
+        run: ./DriverPackaging/Test-DriverReleaseTasks.ps1
       - name: Test shared driver versioning policy
         shell: pwsh
         run: ./DriverVersioning/Test-SharedDriverVersioning.ps1

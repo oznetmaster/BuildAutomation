@@ -1,0 +1,55 @@
+name: Pack verified Crestron driver for NuGet
+description: Build the NuGet wrapper around an existing driver package through the shared Cake recipe.
+inputs:
+  project:
+    description: Driver project path relative to the caller repository
+    required: true
+  package:
+    description: Final Crestron driver package path
+    required: true
+  version:
+    description: Three-part public release version
+    required: true
+  package-id:
+    description: Existing NuGet package ID
+    required: true
+  display-name:
+    description: Driver name in the NuGet wrapper manifest
+    required: true
+  vendor:
+    description: Driver vendor in the NuGet wrapper manifest
+    required: true
+  category:
+    description: Driver category in the NuGet wrapper manifest
+    required: true
+  release-notes:
+    description: Optional release notes to pass to the existing pack target
+    required: false
+  manifest-name:
+    description: Existing NuGet wrapper manifest filename
+    default: crestron-driver-package.json
+outputs:
+  nupkg_path:
+    description: Absolute path to the verified NuGet package
+    value: ${{ steps.pack.outputs.nupkg_path }}
+runs:
+  using: composite
+  steps:
+    - name: Run the shared Cake packaging task
+      id: pack
+      shell: pwsh
+      env:
+        DRIVER_REPOSITORY: ${{ github.workspace }}
+        DRIVER_PROJECT: ${{ inputs.project }}
+        DRIVER_PACKAGE: ${{ inputs.package }}
+        DRIVER_VERSION: ${{ inputs.version }}
+        DRIVER_NUGET_ID: ${{ inputs.package-id }}
+        DRIVER_DISPLAY_NAME: ${{ inputs.display-name }}
+        DRIVER_VENDOR: ${{ inputs.vendor }}
+        DRIVER_CATEGORY: ${{ inputs.category }}
+        DRIVER_NOTES: ${{ inputs.release-notes }}
+        DRIVER_MANIFEST_NAME: ${{ inputs.manifest-name }}
+      run: |
+        $component = (Resolve-Path -LiteralPath "$env:GITHUB_ACTION_PATH/../../..").Path
+        & "$component/Invoke-Build.ps1" -Root $component -Recipe DriverPackaging/release.recipe.json -Task pack-driver-nuget
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "tasks": {
+    "report-extension-ui": {
+      "commands": [
+        {
+          "executable": "pwsh",
+          "arguments": ["-NoProfile", "-NonInteractive", "-File", "DriverPackaging/Write-ExtensionUiReport.ps1"],
+          "timeoutMinutes": 3
+        }
+      ]
+    },
+    "pack-driver-nuget": {
+      "commands": [
+        {
+          "executable": "pwsh",
+          "arguments": ["-NoProfile", "-NonInteractive", "-File", "DriverPackaging/Pack-DriverNuGet.ps1"],
+          "timeoutMinutes": 10
+        }
+      ]
+    }
+  }
+}
