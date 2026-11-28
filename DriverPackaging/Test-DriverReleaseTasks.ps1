@@ -34,11 +34,12 @@ try {
     & dotnet restore $project
     if ($LASTEXITCODE -ne 0) { throw 'Fixture restore failed.' }
     $output = Join-Path $folder 'nuget-package'
+    $version = '1.2.3-beta.1'
     $fixtureEnvironment = @{
         DRIVER_REPOSITORY = $folder
         DRIVER_PROJECT = $project
         DRIVER_PACKAGE = $package
-        DRIVER_VERSION = '1.2.3'
+        DRIVER_VERSION = $version
         DRIVER_NUGET_ID = 'Fixture.Driver'
         DRIVER_DISPLAY_NAME = 'Fixture driver'
         DRIVER_VENDOR = 'Fixture'
@@ -56,7 +57,7 @@ try {
         }
         $component = Split-Path -Parent $PSScriptRoot
         & "$component/Invoke-Build.ps1" -Root $component -Recipe DriverPackaging/release.recipe.json -Task pack-driver-nuget
-        $expected = Join-Path $output 'Fixture.Driver.1.2.3.nupkg'
+        $expected = Join-Path $output "Fixture.Driver.$version.nupkg"
         if ((Get-Content -LiteralPath $env:GITHUB_OUTPUT -Raw).Trim() -cne "nupkg_path=$expected") {
             throw 'NuGet wrapper output did not identify the verified artifact.'
         }
@@ -71,7 +72,7 @@ try {
         $reader = [IO.StreamReader]::new($archive.GetEntry('crestron-driver-extension-package.json').Open())
         try { $manifest = $reader.ReadToEnd() | ConvertFrom-Json }
         finally { $reader.Dispose() }
-        if ($manifest.packageId -cne 'Fixture.Driver' -or $manifest.packageVersion -cne '1.2.3' -or
+        if ($manifest.packageId -cne 'Fixture.Driver' -or $manifest.packageVersion -cne $version -or
             $manifest.payloadFile -cne 'Fixture.pkg' -or $manifest.containsManagedDllPayload -ne $false) {
             throw 'Unexpected driver wrapper manifest.'
         }

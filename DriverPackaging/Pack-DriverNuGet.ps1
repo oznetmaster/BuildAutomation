@@ -15,7 +15,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if ($Version -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { throw "Invalid driver release version: $Version" }
+if ($Version -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$') { throw "Invalid driver release version: $Version" }
 if ($PackageId -notmatch '^[a-zA-Z0-9]+[a-zA-Z0-9_.-]*$') { throw "Invalid NuGet package ID: $PackageId" }
 if (!$ManifestName) { $ManifestName = 'crestron-driver-package.json' }
 if ($ManifestName -notmatch '^[a-zA-Z0-9-]+\.json$') { throw "Invalid wrapper manifest filename: $ManifestName" }

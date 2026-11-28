@@ -8,7 +8,7 @@ inputs:
     description: Final Crestron driver package path
     required: true
   version:
-    description: Three-part public release version
+    description: Three-part release version with an optional prerelease suffix
     required: true
   package-id:
     description: Existing NuGet package ID
