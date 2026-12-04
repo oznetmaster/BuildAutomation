@@ -4,6 +4,9 @@ inputs:
   version:
     required: true
     description: Canonical three-part package version
+  config:
+    default: build/release.json
+    description: Repository-owned release configuration
   nuget-user:
     default: oznetmaster
     description: NuGet profile name
@@ -39,13 +42,14 @@ runs:
         RELEASE_COMPONENT: ${{ github.action_path }}/../../../ReleasePublishing
         RELEASE_ROOT: ${{ github.workspace }}
         RELEASE_VERSION: ${{ inputs.version }}
+        RELEASE_CONFIG: ${{ inputs.config }}
         RELEASE_SOURCE_COMMIT: ${{ inputs.source-commit }}
         RELEASE_SOURCE_RUN_ID: ${{ inputs.source-run-id }}
         GH_TOKEN: ${{ github.token }}
       run: |
         Import-Module "$env:RELEASE_COMPONENT/ReleasePublishing.psm1" -Force
-        $plan = Read-ReleaseConfiguration $env:RELEASE_ROOT 'build/release.json' $env:RELEASE_VERSION
-        Assert-ReleaseExecutionRef $env:RELEASE_VERSION
+        $plan = Read-ReleaseConfiguration $env:RELEASE_ROOT $env:RELEASE_CONFIG $env:RELEASE_VERSION
+        Assert-ReleaseExecutionRef $env:RELEASE_VERSION -TagPrefix $plan._tagPrefix
         $null = Test-ReleaseManifest (Join-Path $env:RELEASE_ROOT 'artifacts/release') $plan $env:RELEASE_VERSION (Get-ReleaseHead $env:RELEASE_ROOT)
     - name: Authenticate using the caller's NuGet trust policy
       id: login
@@ -58,11 +62,12 @@ runs:
         RELEASE_COMPONENT: ${{ github.action_path }}/../../../ReleasePublishing
         RELEASE_ROOT: ${{ github.workspace }}
         RELEASE_VERSION: ${{ inputs.version }}
+        RELEASE_CONFIG: ${{ inputs.config }}
         RELEASE_NUGET_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         RELEASE_SOURCE_COMMIT: ${{ inputs.source-commit }}
         RELEASE_SOURCE_RUN_ID: ${{ inputs.source-run-id }}
         GH_TOKEN: ${{ github.token }}
-      run: '& "$env:RELEASE_COMPONENT/Publish-Release.ps1" -Root $env:RELEASE_ROOT -Version $env:RELEASE_VERSION'
+      run: '& "$env:RELEASE_COMPONENT/Publish-Release.ps1" -Root $env:RELEASE_ROOT -Version $env:RELEASE_VERSION -Config $env:RELEASE_CONFIG'
     - uses: actions/upload-artifact@v4
       if: always()
       with:

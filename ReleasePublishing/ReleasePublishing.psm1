@@ -29,6 +29,9 @@ function Read-ReleaseConfiguration {
     $path = Resolve-ReleasePath $Root $Config
     $plan = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable
     if ($plan.schema -ne 1 -or $plan.name -cnotmatch '^[A-Za-z0-9_.-]+$' -or !$plan.packages -or !$plan.versionFile -or !$plan.versionXPath -or !$plan.notesFile) { throw 'Invalid release configuration.' }
+    $tagPrefix = if ($plan.ContainsKey('tagPrefix')) { $plan.tagPrefix } else { 'v' }
+    if ($tagPrefix -isnot [string] -or $tagPrefix -cnotmatch '^(?:[a-z][a-z0-9]*-)*v$') { throw 'Invalid release tag prefix.' }
+    if ($plan.ContainsKey('makeLatest') -and $plan.makeLatest -isnot [bool]) { throw 'makeLatest must be boolean.' }
     $ids = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($package in $plan.packages) {
         if ($package.id -cnotmatch '^[A-Za-z0-9_.-]+$' -or !$ids.Add($package.id) -or !$package.project -or !$package.ContainsKey('frameworks')) { throw 'Invalid or duplicate release package.' }
@@ -45,8 +48,11 @@ function Read-ReleaseConfiguration {
     $nodes = $xml.SelectNodes($plan.versionXPath)
     if ($nodes.Count -ne 1 -or $nodes[0].InnerText -cne $Version) { throw 'Release version differs from maintained project metadata.' }
     $changelog = Get-Content -LiteralPath (Resolve-ReleasePath $Root 'CHANGELOG.md') -Raw
-    if ($changelog -notmatch ('(?m)^## \[' + [regex]::Escape($Version) + '\]\(https://github\.com/[^\s)]+/releases/tag/v' + [regex]::Escape($Version) + '\)')) { throw 'A linked changelog entry is required.' }
+    $tag = "$tagPrefix$Version"
+    if ($changelog -notmatch ('(?m)^## \[' + [regex]::Escape($Version) + '\]\(https://github\.com/[^\s)]+/releases/tag/' + [regex]::Escape($tag) + '\)')) { throw 'A linked changelog entry is required.' }
     $plan['_notes'] = $notes
+    $plan['_tagPrefix'] = $tagPrefix
+    $plan['_makeLatest'] = $plan['makeLatest'] ?? $true
     $plan['_configHash'] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
     return $plan
 }
@@ -88,11 +94,11 @@ function Assert-ReleaseArtifactRun {
 }
 
 function Assert-ReleaseExecutionRef {
-    param([string]$Version)
+    param([string]$Version, [string]$TagPrefix = 'v')
     Assert-ReleaseVersion $Version
     if (!$env:GITHUB_REPOSITORY -or !$env:GITHUB_REF) { throw 'Publication requires the caller repository and execution reference.' }
     $repository = Get-ReleaseGitHubJson "repos/$env:GITHUB_REPOSITORY"
-    if ($env:GITHUB_REF -cne ('refs/heads/'+$repository.default_branch) -and $env:GITHUB_REF -cne "refs/tags/v$Version") { throw 'Publication must run from the default branch or the matching numeric release tag.' }
+    if ($env:GITHUB_REF -cne ('refs/heads/'+$repository.default_branch) -and $env:GITHUB_REF -cne "refs/tags/$TagPrefix$Version") { throw 'Publication must run from the default branch or the matching release tag.' }
 }
 
 function Test-ReleaseRepositoryPolicy {
@@ -117,12 +123,12 @@ function Test-ReleaseRepositoryPolicy {
 }
 
 function Get-ReleaseRecord {
-    param([string]$Version, [switch]$WaitForAppearance)
+    param([string]$Version, [switch]$WaitForAppearance, [string]$TagPrefix = 'v')
     $delays = if ($WaitForAppearance) { 0, 1, 2, 4, 8 } else { 0 }
     foreach ($delay in $delays) {
         if ($delay -gt 0) { Start-Sleep -Seconds $delay }
         $items = @(Get-ReleaseGitHubJson "repos/$env:GITHUB_REPOSITORY/releases?per_page=100")
-        $matches = @($items | Where-Object { $_.tag_name -ceq "v$Version" })
+        $matches = @($items | Where-Object { $_.tag_name -ceq "$TagPrefix$Version" })
         if ($matches.Count -gt 1) { throw 'Cannot uniquely identify the GitHub release or draft.' }
         if ($matches.Count -eq 1) {
             return (Get-ReleaseGitHubJson "repos/$env:GITHUB_REPOSITORY/releases/$($matches[0].id)")
@@ -132,9 +138,9 @@ function Get-ReleaseRecord {
 }
 
 function Assert-ReleaseRemoteTag {
-    param([string]$Version, [string]$Commit, [switch]$AllowMissing)
+    param([string]$Version, [string]$Commit, [switch]$AllowMissing, [string]$TagPrefix = 'v')
     # Draft releases are discoverable by release ID, but need not have a tag yet.
-    $response = & gh api "repos/$env:GITHUB_REPOSITORY/git/ref/tags/v$Version" 2>$null
+    $response = & gh api "repos/$env:GITHUB_REPOSITORY/git/ref/tags/$TagPrefix$Version" 2>$null
     $code = $LASTEXITCODE
     $ref = $response | ConvertFrom-Json -AsHashtable
     if ($code -ne 0) {
@@ -172,11 +178,12 @@ function Get-NuGetVersionPresent {
 }
 
 function Assert-ReleaseTag {
-    param([string]$Root, [string]$Version, [string]$Commit)
-    $exists = & git -C $Root tag --list "v$Version"
+    param([string]$Root, [string]$Version, [string]$Commit, [string]$TagPrefix = 'v')
+    $tag = "$TagPrefix$Version"
+    $exists = & git -C $Root tag --list $tag
     if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect release tags.' }
     if ($exists) {
-        $tagCommit = & git -C $Root rev-parse "v${Version}^{commit}"
+        $tagCommit = & git -C $Root rev-parse "${tag}^{commit}"
         if ($LASTEXITCODE -ne 0 -or $tagCommit -cne $Commit) { throw 'The existing release tag identifies different source; it will not be moved.' }
     }
 }

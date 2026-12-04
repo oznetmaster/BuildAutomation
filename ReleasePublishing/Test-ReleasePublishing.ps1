@@ -47,6 +47,20 @@ try {
     Reject { Read-ReleaseConfiguration $fixture 'build/release.json' '1.0.1' }
     "# Example 1.0.1`n`nFix concurrency." | Set-Content (Join-Path $fixture 'notes.md')
     $plan = Read-ReleaseConfiguration $fixture 'build/release.json' '1.0.1'
+    Check ($plan._tagPrefix -ceq 'v' -and $plan._makeLatest) 'Legacy release defaults changed.'
+    $profilePath = Join-Path $fixture 'build/release-secondary.json'
+    $profile = Get-Content (Join-Path $fixture 'build/release.json') -Raw | ConvertFrom-Json -AsHashtable
+    $profile.tagPrefix = 'native-v2-v'
+    $profile.makeLatest = $false
+    $profile | ConvertTo-Json -Depth 8 | Set-Content $profilePath
+    Reject { Read-ReleaseConfiguration $fixture 'build/release-secondary.json' '1.0.1' }
+    $changelogPath = Join-Path $fixture 'CHANGELOG.md'
+    '## [1.0.1](https://github.com/example/library/releases/tag/native-v2-v1.0.1)' | Add-Content $changelogPath
+    $alternate = Read-ReleaseConfiguration $fixture 'build/release-secondary.json' '1.0.1'
+    Check ($alternate._tagPrefix -ceq 'native-v2-v' -and !$alternate._makeLatest) 'Release profile settings were lost.'
+    $profile.tagPrefix = '../v'
+    $profile | ConvertTo-Json -Depth 8 | Set-Content $profilePath
+    Reject { Read-ReleaseConfiguration $fixture 'build/release-secondary.json' '1.0.1' }
     $directory = Join-Path $fixture 'artifacts/release'
     $package = Join-Path $directory 'Example.1.0.1.nupkg'
     New-Package $package
@@ -131,6 +145,9 @@ try {
     $global:ReleaseFixture.Remove('DirtySource')
     $env:GITHUB_REF='refs/heads/main';Assert-ReleaseExecutionRef '1.0.1';$checks++
     $env:GITHUB_REF='refs/tags/v1.0.1';Assert-ReleaseExecutionRef '1.0.1';$checks++
+    Reject { Assert-ReleaseExecutionRef '1.0.1' -TagPrefix 'native-v2-v' }
+    $env:GITHUB_REF='refs/tags/native-v2-v1.0.1';Assert-ReleaseExecutionRef '1.0.1' -TagPrefix 'native-v2-v';$checks++
+    Reject { Assert-ReleaseExecutionRef '1.0.1' }
     foreach($executionRef in @('refs/heads/feature','refs/tags/v1.0.2','refs/tags/v-publication-test')){$env:GITHUB_REF=$executionRef;Reject { Assert-ReleaseExecutionRef '1.0.1' }}
     $env:GITHUB_REF='refs/heads/main'
     $global:ReleaseFixture.EnvironmentRules=@(@{type='branch';name='main'},@{type='tag';name='v*'})

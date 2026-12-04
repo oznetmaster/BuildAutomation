@@ -4,6 +4,9 @@ inputs:
   version:
     required: true
     description: Canonical three-part package version
+  config:
+    default: build/release.json
+    description: Repository-owned release configuration
 runs:
   using: composite
   steps:
@@ -12,7 +15,8 @@ runs:
         RELEASE_COMPONENT: ${{ github.action_path }}/../../../ReleasePublishing
         RELEASE_ROOT: ${{ github.workspace }}
         RELEASE_VERSION: ${{ inputs.version }}
-      run: '& "$env:RELEASE_COMPONENT/Freeze-Release.ps1" -Root $env:RELEASE_ROOT -Version $env:RELEASE_VERSION'
+        RELEASE_CONFIG: ${{ inputs.config }}
+      run: '& "$env:RELEASE_COMPONENT/Freeze-Release.ps1" -Root $env:RELEASE_ROOT -Version $env:RELEASE_VERSION -Config $env:RELEASE_CONFIG'
     - uses: actions/upload-artifact@v4
       with:
         name: public-release-${{ inputs.version }}

@@ -6,19 +6,20 @@ $ErrorActionPreference = 'Stop'
 Import-Module "$PSScriptRoot/ReleasePublishing.psm1" -Force
 if ($env:RELEASE_SOURCE_COMMIT) { Assert-ReleaseArtifactRun $env:RELEASE_SOURCE_RUN_ID $env:RELEASE_SOURCE_COMMIT }
 $plan = Read-ReleaseConfiguration $Root $Config $Version
-Assert-ReleaseExecutionRef $Version
+$tagPrefix = $plan._tagPrefix
+Assert-ReleaseExecutionRef $Version -TagPrefix $tagPrefix
 $commit = Get-ReleaseHead $Root
 Assert-ReleaseSourceUnchanged $Root $plan
 $directory = Resolve-ReleasePath $Root 'artifacts/release'
 $manifest = Test-ReleaseManifest $directory $plan $Version $commit
-Assert-ReleaseTag $Root $Version $commit
+Assert-ReleaseTag $Root $Version $commit -TagPrefix $tagPrefix
 if (!$env:GITHUB_REPOSITORY -or !$env:GH_TOKEN -or !$env:RELEASE_NUGET_KEY) { throw 'Publication requires the caller repository identity and short-lived credentials.' }
 $receiptDirectory = Resolve-ReleasePath $Root 'artifacts/publication'
 $null = New-Item -ItemType Directory -Force -Path $receiptDirectory
 $receipt = [ordered]@{ Version = $Version; SourceCommit = $commit; ManifestSha256 = (Get-FileHash -LiteralPath (Join-Path $directory 'release-manifest.json') -Algorithm SHA256).Hash.ToLowerInvariant(); Packages = @(); Completed = $false }
 $receiptPath = Join-Path $receiptDirectory 'publication-receipt.json'
 $receipt | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath $receiptPath -Encoding utf8NoBOM
-$tag = "v$Version"
+$tag = "$tagPrefix$Version"
 $releases = @(Get-ReleaseGitHubJson "repos/$env:GITHUB_REPOSITORY/releases?per_page=100")
 $matches = @($releases | Where-Object { $_.tag_name -ceq $tag })
 if ($matches.Count -gt 1) { throw 'Ambiguous GitHub release identity.' }
@@ -30,10 +31,10 @@ if (!$matches.Count) {
     Invoke-ReleaseNative gh @('release','create',$tag,'--repo',$env:GITHUB_REPOSITORY,'--target',$commit,'--draft','--title',$title,'--notes-file',(Join-Path $directory 'RELEASE-NOTES.md'))
 }
 # GitHub can acknowledge draft creation before the draft appears in the list API.
-$release = Get-ReleaseRecord $Version -WaitForAppearance:(!$matches.Count)
+$release = Get-ReleaseRecord $Version -TagPrefix $tagPrefix -WaitForAppearance:(!$matches.Count)
 if ($release.name -cne $title -or $release.body.TrimEnd() -cne $notes.TrimEnd()) { throw 'Existing GitHub release metadata differs; it will not be edited.' }
 if ($release.draft -and $release.target_commitish -cne $commit) { throw 'Draft release targets different source.' }
-Assert-ReleaseRemoteTag $Version $commit -AllowMissing:$release.draft
+Assert-ReleaseRemoteTag $Version $commit -TagPrefix $tagPrefix -AllowMissing:$release.draft
 foreach ($package in $manifest.Packages) {
     $path = Join-Path $directory $package.File
     if (Get-NuGetVersionPresent $package.Id $Version) {
@@ -64,7 +65,7 @@ foreach ($file in $files | Sort-Object { if ($_.Name -eq 'release-manifest.json'
         Invoke-ReleaseNative gh @('release','upload',$tag,$file.FullName,'--repo',$env:GITHUB_REPOSITORY)
     }
 }
-$release = Get-ReleaseRecord $Version
+$release = Get-ReleaseRecord $Version -TagPrefix $tagPrefix
 if (@($release.assets).Count -ne $files.Count) { throw 'GitHub release asset count differs from the frozen set.' }
 foreach ($file in $files) {
     $asset = @($release.assets | Where-Object { $_.name -ceq $file.Name })
@@ -79,10 +80,13 @@ foreach ($file in $files) {
         if ((Get-FileHash -LiteralPath (Join-Path $verification $file.Name) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expectedHash) { throw 'Downloaded GitHub release asset differs.' }
     }
 }
-if ($release.draft) { Invoke-ReleaseNative gh @('release','edit',$tag,'--repo',$env:GITHUB_REPOSITORY,'--draft=false','--latest') }
-$release = Get-ReleaseRecord $Version
+if ($release.draft) {
+    $latest = if ($plan._makeLatest) { '--latest' } else { '--latest=false' }
+    Invoke-ReleaseNative gh @('release','edit',$tag,'--repo',$env:GITHUB_REPOSITORY,'--draft=false',$latest)
+}
+$release = Get-ReleaseRecord $Version -TagPrefix $tagPrefix
 if ($release.draft -or $release.prerelease) { throw 'Stable GitHub publication was not confirmed.' }
-Assert-ReleaseRemoteTag $Version $commit
+Assert-ReleaseRemoteTag $Version $commit -TagPrefix $tagPrefix
 $receipt.GitHubRelease = $release.html_url
 $receipt.Completed = $true
 $receipt.CompletedUtc = [DateTimeOffset]::UtcNow
