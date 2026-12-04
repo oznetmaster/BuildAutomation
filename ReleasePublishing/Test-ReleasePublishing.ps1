@@ -100,6 +100,7 @@ try {
         $state = $global:ReleaseFixture; $global:LASTEXITCODE = 0
         if ($Arguments[0] -ceq 'api') {
             $route = $Arguments[1]
+            $tag = $state.Tag ?? 'v1.0.1'
             if ($route -ceq 'repos/example/library') { return '{"default_branch":"main"}' }
             if ($route -ceq 'repos/example/library/environments/release') { return (@{deployment_branch_policy=$state.EnvironmentPolicy}|ConvertTo-Json -Depth 5 -Compress) }
             if ($route -ceq 'repos/example/library/environments/release/deployment-branch-policies') { return (@{branch_policies=$state.EnvironmentRules}|ConvertTo-Json -Depth 5 -Compress) }
@@ -113,8 +114,8 @@ try {
                 return '[]'
             }
             if ($route -ceq 'repos/example/library/releases/50') { return ($state.Release | ConvertTo-Json -Depth 8 -Compress) }
-            if ($route -ceq 'repos/example/library/releases/tags/v1.0.1') { throw 'Draft releases must be resolved by ID, never by an uncreated tag.' }
-            if ($route -ceq 'repos/example/library/git/ref/tags/v1.0.1') {
+            if ($route -ceq "repos/example/library/releases/tags/$tag") { throw 'Draft releases must be resolved by ID, never by an uncreated tag.' }
+            if ($route -ceq "repos/example/library/git/ref/tags/$tag") {
                 if ($state.Release.draft) { $global:LASTEXITCODE = 1; return '{"message":"Not Found","status":"404"}' }
                 return (@{ object = @{ type = 'commit'; sha = $state.Commit } } | ConvertTo-Json -Depth 5 -Compress)
             }
@@ -123,11 +124,12 @@ try {
             throw 'Unexpected GitHub API route.'
         }
         if ($Arguments[0] -cne 'release') { throw 'Unexpected GitHub command.' }
+        if ($Arguments[2] -cne ($state.Tag ?? 'v1.0.1')) { throw 'GitHub command targeted a different release.' }
         switch ($Arguments[1]) {
             'create' {
                 if ($state.FailCreate) { $state.FailCreate=$false; $global:LASTEXITCODE=1; return }
                 if ($state.Release) { throw 'Existing draft would be duplicated.' }
-                $state.Release = @{ id=50;target_commitish=$state.Commit;name = 'Example 1.0.1'; tag_name = 'v1.0.1'; body = Get-Content -LiteralPath (Join-Path $state.Root 'artifacts/release/RELEASE-NOTES.md') -Raw; draft = $true; prerelease = $false; html_url = 'https://github.com/example/library/releases/tag/v1.0.1'; assets = @() }
+                $state.Release = @{ id=50;target_commitish=$state.Commit;name = 'Example 1.0.1'; tag_name = $Arguments[2]; body = Get-Content -LiteralPath (Join-Path $state.Root 'artifacts/release/RELEASE-NOTES.md') -Raw; draft = $true; prerelease = $false; html_url = "https://github.com/example/library/releases/tag/$($Arguments[2])"; assets = @() }
                 $state.HiddenDraftReads = $state.InitialDraftVisibilityLag
             }
             'upload' {
@@ -135,7 +137,7 @@ try {
                 $file = Get-Item -LiteralPath $Arguments[3]
                 $state.Uploads++; $state.Release.assets += @{ name = $file.Name; size = $file.Length; digest = 'sha256:' + (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
             }
-            'edit' { $state.Release.draft = $false }
+            'edit' { $state.Release.draft = $false; $state.LatestArgument = $Arguments[-1] }
             default { throw 'Unexpected GitHub release mutation.' }
         }
     }
@@ -188,6 +190,7 @@ try {
     & "$PSScriptRoot/Publish-Release.ps1" -Root $fixture -Version '1.0.1'; $checks++
     Check ($global:ReleaseFixture.Pushes -eq 1) 'Recovery repeated an already verified NuGet push.'
     Check (!$global:ReleaseFixture.Release.draft -and $global:ReleaseFixture.Uploads -eq 4) 'Draft was not published with the exact frozen set.'
+    Check ($global:ReleaseFixture.LatestArgument -ceq '--latest') 'The default Latest policy changed.'
     & "$PSScriptRoot/Publish-Release.ps1" -Root $fixture -Version '1.0.1'; $checks++
     Check ($global:ReleaseFixture.Pushes -eq 1 -and $global:ReleaseFixture.Uploads -eq 4) 'Idempotent recovery changed publication.'
     $global:ReleaseFixture.Mismatch = $true
@@ -196,6 +199,19 @@ try {
     $global:ReleaseFixture.Release.assets[0].digest = 'sha256:' + ('0' * 64)
     Reject { & "$PSScriptRoot/Publish-Release.ps1" -Root $fixture -Version '1.0.1' }
     Check (!(Get-Content -LiteralPath (Join-Path $fixture 'artifacts/publication/publication-receipt.json') -Raw).Contains('fake-short-lived-key')) 'Publishing credential appeared in the receipt.'
+    $env:GITHUB_REF = 'refs/tags/native-v2-v1.0.1'
+    $profile.tagPrefix = 'native-v2-v'
+    $profile | ConvertTo-Json -Depth 8 | Set-Content $profilePath
+    $alternate = Read-ReleaseConfiguration $fixture 'build/release-secondary.json' '1.0.1'
+    Remove-Item -LiteralPath (Join-Path $directory 'release-manifest.json'), (Join-Path $directory 'SHA256SUMS.txt')
+    $null = Write-ReleaseManifest $directory $alternate '1.0.1' $commit
+    Reject { Test-ReleaseManifest $directory $plan '1.0.1' $commit }
+    $global:ReleaseFixture.Tag = 'native-v2-v1.0.1'
+    $global:ReleaseFixture.Release = $null
+    $global:ReleaseFixture.InitialDraftVisibilityLag = 0
+    & "$PSScriptRoot/Publish-Release.ps1" -Root $fixture -Version '1.0.1' -Config 'build/release-secondary.json'
+    Check (!$global:ReleaseFixture.Release.draft -and $global:ReleaseFixture.Release.tag_name -ceq 'native-v2-v1.0.1' -and
+        $global:ReleaseFixture.LatestArgument -ceq '--latest=false') 'Alternate profile published the wrong tag or changed Latest.'
     Write-Output "Passed $checks shared release checks; synthetic packages, fake credentials and no network publication."
 } finally {
     foreach ($name in 'git','gh','dotnet','Invoke-RestMethod','Invoke-WebRequest','Start-Sleep') { Remove-Item -LiteralPath "Function:$name" -ErrorAction SilentlyContinue }
