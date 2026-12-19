@@ -23,6 +23,9 @@ if ($ManifestName -notmatch '^[a-zA-Z0-9-]+\.json$') { throw "Invalid wrapper ma
 $projectFile = Get-Item -LiteralPath ([IO.Path]::GetFullPath($Project, $Root))
 $driver = Get-Item -LiteralPath ([IO.Path]::GetFullPath($PackagePath, $Root))
 if ($driver.PSIsContainer -or $driver.Extension -ne '.pkg') { throw "Expected a driver .pkg: $PackagePath" }
+$guard = Join-Path $PSScriptRoot '../PublicDriverPackaging/Assert-PublicDriverArtifacts.ps1'
+$driverLicense = Join-Path $Root 'LICENSE'
+& $guard -Path $driver.FullName -DriverLicensePath $driverLicense
 $output = [IO.Path]::GetFullPath($OutputDirectory, $Root)
 $null = [IO.Directory]::CreateDirectory($output)
 $manifest = Join-Path ([IO.Path]::GetDirectoryName($output)) $ManifestName
@@ -80,5 +83,6 @@ try {
 }
 finally { $archive.Dispose() }
 
+& $guard -Path $expected -DriverLicensePath $driverLicense
 if ($env:GITHUB_OUTPUT) { "nupkg_path=$expected" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8NoBOM }
 Write-Host "Verified driver NuGet payload: $expected"

@@ -25,6 +25,8 @@ try {
     $staging = Join-Path $folder 'staging'
     $null = New-Item -ItemType Directory -Path $staging
     '{}' | Set-Content -LiteralPath (Join-Path $staging 'fixture.dat')
+    Copy-Item -LiteralPath "$PSScriptRoot/LICENSE" -Destination (Join-Path $folder 'LICENSE')
+    Copy-Item -LiteralPath "$PSScriptRoot/LICENSE" -Destination (Join-Path $staging 'THIRD-PARTY-NOTICES.txt')
     [IO.Compression.ZipFile]::CreateFromDirectory($staging, $package)
     & "$PSScriptRoot/Write-ExtensionUiReport.ps1" -Root $folder -PackagePath $package -SchemaPath (Join-Path $folder 'missing.xsd') -ReportPath 'ui-report.json'
     $report = Get-Content -LiteralPath (Join-Path $folder 'ui-report.json') -Raw | ConvertFrom-Json
