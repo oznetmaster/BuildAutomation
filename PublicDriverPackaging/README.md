@@ -1,5 +1,7 @@
 # Public driver packaging
 
+All new driver packages, including prereleases and betas, require a single root UTF-8 `THIRD-PARTY-NOTICES.txt` containing the complete driver repository LICENSE, including copyright, Commons Clause and integration exception. Stage the reviewed notices with the driver resources before building the package. Preserve the applicable dependency notices. The guard compares the full license text after normalizing line endings in each loose and nested driver. A wrapper license or DLL attribute alone cannot satisfy this check. Use the DevTools dependency inventory and verification receipt to also check the exact merged dependencies.
+
 Crestron submission help PDFs belong only in separately prepared Crestron submission packages. Public driver `.pkg` files, NuGet wrappers, documentation ZIPs and other public downloads must not include them. Public documentation is the repository README and normal public documentation.
 
 Driver projects filter PDF entries from `IncludeInPkgFiles` before staging resources for ManifestUtil. The source help PDF can remain in the repository for submission preparation. Release workflows run `Assert-PublicDriverArtifacts.ps1` against the actual assets before any publication; the guard inspects nested `.pkg`, `.nupkg`, `.snupkg` and `.zip` archives. It fails on PDFs, unreadable archives, missing paths and an empty asset selection.
