@@ -14,6 +14,18 @@ Run the regression suite with:
 pwsh -File PublicDriverPackaging/Test-PublicDriverArtifacts.ps1
 ```
 
+## Online documentation for driver betas
+
+Every public driver beta and release candidate must include a prominent **Read online** line in its GitHub release description. Link directly to the README and CHANGELOG files at the exact release tag, and include the online installation or help guide when one exists. Keep the corresponding documentation files in the release assets as usual.
+
+Use GitHub's browser-visible `blob` URLs with the published tag and actual repository-relative file paths. For a repository containing V1 and V2 drivers, use the documentation directory for the released driver.
+
+```markdown
+**Read online:** [README](https://github.com/OWNER/REPO/blob/RELEASE_TAG/PATH/README.md) · [Changelog](https://github.com/OWNER/REPO/blob/RELEASE_TAG/PATH/CHANGELOG.md)
+```
+
+Before publication, verify that both Markdown files exist at the exact candidate source commit and that the GitHub draft description contains both links for the intended release tag. After publication, read back the public release and verify that the tag resolves to the reviewed commit and both linked documents are accessible in the browser without downloading the assets. Treat a missing or incorrect link as an incomplete release verification. Preserve the frozen package and documentation asset hashes when adding or correcting the release description.
+
 For a Crestron submission, prepare a separate copy of the frozen public package with the maintained DevTools `submission package-help` command and a pinned help profile. Add the required PDF and submission metadata there, then compare all entries: runtime DLL, UI resources, translations and other runtime bytes must remain unchanged. Run the submission-specific validator, review/signing and approval steps. Never rebuild or silently replace an already published package to add submission material.
 
 Existing GitHub/NuGet releases and prior submission receipts remain immutable. This policy applies to future public artifacts; it does not rewrite historical assets or change their recorded hashes. Processor test-package documentation remains normal public documentation and is permitted when it contains no submission PDF.
