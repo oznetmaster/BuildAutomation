@@ -14,6 +14,16 @@ Run the regression suite with:
 pwsh -File PublicDriverPackaging/Test-PublicDriverArtifacts.ps1
 ```
 
+## Changelog before release packaging
+
+Before building any public release candidate, including stable, beta and RC packages and installer kits, finalize the changelog entry for the exact public version. Remove unreleased or unpublished status, record the intended release date or link, and include the final changelog in the frozen artifacts. Run this check against the release source before packaging:
+
+```powershell
+pwsh -File ReleasePublishing/Assert-ReleaseChangelog.ps1 -Path /path/to/driver/CHANGELOG.md -Version 0.2.0-beta.1
+```
+
+Use the driver-specific changelog path in multi-driver repositories. The guard accepts an explicit version heading, including linked headings, and rejects a missing, duplicate or unreleased heading for that version. A separate Unreleased section for future work may remain. Do not rename or rebuild previously frozen or published artifacts to correct historical documentation.
+
 ## Online documentation for driver betas
 
 Every public driver beta and release candidate must include a prominent **Read online** line in its GitHub release description. Link directly to the README and CHANGELOG files at the exact release tag, and include the online installation or help guide when one exists. Keep the corresponding documentation files in the release assets as usual.

@@ -38,6 +38,23 @@ try {
     $configuration | ConvertTo-Json -Depth 7 | Set-Content $configPath
     $plan = Read-ReleaseConfiguration $fixture 'build/release.json' '1.0.1'; $checks++
     Reject { Read-ReleaseConfiguration $fixture 'build/release.json' '1.0.2' }
+    $changelogPath = Join-Path $fixture 'CHANGELOG.md'
+    $changelogEntry = '## [1.0.1](https://github.com/example/library/releases/tag/v1.0.1)'
+    foreach ($status in @(' (unreleased)', ' - Unpublished', ' (in preparation)', ' - Pending release')) {
+        ($changelogEntry + $status) | Set-Content $changelogPath
+        Reject { Read-ReleaseConfiguration $fixture 'build/release.json' '1.0.1' }
+    }
+    $guard = Join-Path $PSScriptRoot 'Assert-ReleaseChangelog.ps1'
+    "## Unreleased`nFuture work.`n## 1.1.0-rc.1 - 2027-01-02" | Set-Content $changelogPath
+    & $guard -Path $changelogPath -Version '1.1.0-rc.1'; $checks++
+    Reject { & $guard -Path $changelogPath -Version '1.1.0' }
+    '## [0.2.0-beta.1](https://github.com/example/driver/releases/tag/native-v2-v0.2.0-beta.1)' | Set-Content $changelogPath
+    & $guard -Path $changelogPath -Version '0.2.0-beta.1'; $checks++
+    '## 1.1.0-rc.1 (unreleased)' | Set-Content $changelogPath
+    Reject { & $guard -Path $changelogPath -Version '1.1.0-rc.1' }
+    "## 1.1.0-rc.1`n## 1.1.0-rc.1" | Set-Content $changelogPath
+    Reject { & $guard -Path $changelogPath -Version '1.1.0-rc.1' }
+    $changelogEntry | Set-Content $changelogPath
     $configuration.packages += $configuration.packages[0]
     $configuration | ConvertTo-Json -Depth 7 | Set-Content $configPath
     Reject { Read-ReleaseConfiguration $fixture 'build/release.json' '1.0.1' }

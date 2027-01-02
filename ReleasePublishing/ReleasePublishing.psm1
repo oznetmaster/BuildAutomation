@@ -44,6 +44,7 @@ function Read-ReleaseConfiguration {
     [xml]$xml = Get-Content -LiteralPath (Resolve-ReleasePath $Root $plan.versionFile) -Raw
     $nodes = $xml.SelectNodes($plan.versionXPath)
     if ($nodes.Count -ne 1 -or $nodes[0].InnerText -cne $Version) { throw 'Release version differs from maintained project metadata.' }
+    & "$PSScriptRoot/Assert-ReleaseChangelog.ps1" -Path (Resolve-ReleasePath $Root 'CHANGELOG.md') -Version $Version
     $changelog = Get-Content -LiteralPath (Resolve-ReleasePath $Root 'CHANGELOG.md') -Raw
     if ($changelog -notmatch ('(?m)^## \[' + [regex]::Escape($Version) + '\]\(https://github\.com/[^\s)]+/releases/tag/v' + [regex]::Escape($Version) + '\)')) { throw 'A linked changelog entry is required.' }
     $plan['_notes'] = $notes

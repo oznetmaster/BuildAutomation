@@ -4,7 +4,7 @@ Repository-owned GitHub workflows retain their filename, triggers, job permissio
 
 The normal path is:
 
-1. Check out the exact workflow commit. Validate a canonical `MAJOR.MINOR.PATCH`, maintained project version, linked changelog, versioned notes, existing tag identity and unpublished package versions.
+1. Check out the exact workflow commit. Validate a canonical `MAJOR.MINOR.PATCH`, maintained project version, linked changelog marked as released, versioned notes, existing tag identity and unpublished package versions.
 2. Run the existing shared validation policy. Explicit desktop/processor reuse inputs retain their evidence requirements; this component grants no test waiver.
 3. Use Cake's `release-assets` recipe to run repository-specific prerequisites and the common local `Stage-Release.ps1`. The Cake bootstrap supplies `BUILD_AUTOMATION_COMPONENT_ROOT`; `RELEASE_VERSION` is the explicit caller input.
 4. Verify all configured NuGet identities, versions, DLL/XML framework assets and README/release-note presence. Freeze the exact flat asset set, hashes, source commit and configuration hash. Retain it as a GitHub artifact before requesting publishing credentials.
